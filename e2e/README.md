@@ -1,6 +1,6 @@
 # End-to-end checks
 
-`chat_handoff.py` checks the full chat path against real services. `llm_smoke.py` checks the live OpenAI and Anthropic adapters. `popup_browser.py` checks the Chrome popup against a local mock API in headless Chromium. All are separate from the fast `tests/` suite and are not collected by `pytest` or run by CI.
+`chat_handoff.py` checks the full chat path against real services. `llm_smoke.py` checks the live OpenAI and Anthropic adapters. `popup_browser.py` checks the Chrome popup against a local mock API in headless Chromium. All are separate from the fast `tests/` suite and are not collected by `pytest`. CI runs `chat_handoff.py` in the separate `chat-handoff-e2e` job; the live LLM smoke test and popup browser test are not run by CI.
 
 ## What it starts
 
@@ -15,6 +15,8 @@ It runs the real chat client for two turns. The first turn writes memory. The se
 The check uses a unique user, conversation and Chroma collection for each run. It does not need live LLM keys and does not call OpenAI.
 
 ## Run locally
+
+In CI, the `chat-handoff-e2e` job in `.github/workflows/ci.yml` starts the Compose services, sets the service URLs explicitly, waits for ChromaDB, and runs this check without API keys.
 
 From the repository root, with the virtualenv active:
 

@@ -407,11 +407,11 @@ Current suite: **18 tests**. Coverage:
 
 The tests use in-memory doubles for PostgreSQL, Redis, ChromaDB, and the LLM so they need no Docker or API keys.
 
-GitHub Actions runs on every push and pull request (`.github/workflows/ci.yml`): it installs `requirements-dev.txt`, compiles `app`, `tests`, and `e2e`, checks `extension/popup.js` with `node --check`, and runs `pytest -q`. The real-service end-to-end check below is not part of CI because it needs Docker Compose services, and the popup browser test is not part of CI because it needs Chromium from Playwright.
+GitHub Actions runs on every push and pull request (`.github/workflows/ci.yml`). The `checks` job installs `requirements-dev.txt`, compiles `app`, `tests`, and `e2e`, checks `extension/popup.js` with `node --check`, and runs `pytest -q`. A separate `chat-handoff-e2e` job starts the Docker Compose services, waits for ChromaDB, and runs `python e2e/chat_handoff.py` with the local stub; it needs no API keys. The popup browser test is not part of CI because it needs Chromium from Playwright, and the live LLM smoke test is not part of CI because it needs live provider keys.
 
 ### Real-service end-to-end check
 
-The check in `e2e/chat_handoff.py` is separate from `pytest` and is not collected by the fast suite. It needs the PostgreSQL, Redis and ChromaDB services from `docker compose up -d --wait`, plus a local virtualenv. It starts the real API and Celery worker, uses a local OpenAI-compatible stub, and needs no API keys. It runs the real chat client through memory write, memory retrieval, `calculator`, a writer handoff, and checkpoint resume. See [e2e/README.md](e2e/README.md).
+The check in `e2e/chat_handoff.py` is separate from `pytest` and is not collected by the fast suite. It runs in the separate `chat-handoff-e2e` job in `.github/workflows/ci.yml` on every push and pull request. It needs the PostgreSQL, Redis and ChromaDB services from `docker compose up -d --wait`, plus a local virtualenv. It starts the real API and Celery worker, uses a local OpenAI-compatible stub, and needs no API keys. It runs the real chat client through memory write, memory retrieval, `calculator`, a writer handoff, and checkpoint resume. See [e2e/README.md](e2e/README.md).
 
 ```bash
 docker compose up -d --wait
