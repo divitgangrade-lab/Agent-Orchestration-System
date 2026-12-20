@@ -62,7 +62,11 @@ def build_runtime(settings: Settings) -> Runtime:
     configure_logging(settings.log_level)
     llm = build_llm(settings)
     memory = build_memory(settings)
-    db = Database(settings.database_url)
+    db = Database(
+        settings.database_url,
+        min_size=settings.database_pool_min_size,
+        max_size=settings.database_pool_max_size,
+    )
     checkpointer_connection = None
     try:
         db.init_schema()

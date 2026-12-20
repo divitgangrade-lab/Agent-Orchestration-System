@@ -12,11 +12,11 @@ from psycopg_pool import ConnectionPool
 
 
 class Database:
-    def __init__(self, dsn: str) -> None:
+    def __init__(self, dsn: str, min_size: int = 1, max_size: int = 10) -> None:
         self._pool = ConnectionPool(
             conninfo=dsn,
-            min_size=1,
-            max_size=5,
+            min_size=min_size,
+            max_size=max_size,
             open=True,
             kwargs={"row_factory": dict_row},
             timeout=15.0,

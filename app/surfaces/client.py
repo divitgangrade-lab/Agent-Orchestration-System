@@ -18,12 +18,16 @@ def default_api_token() -> str:
     if explicit:
         return explicit
     # Reuse .env loading so the CLI and chat default to the API's configured token.
-    try:
-        from app.config import get_settings
+    from app.config import get_settings
+    from app.errors import ConfigurationError
 
+    try:
         return get_settings().api_auth_token
-    except Exception:
-        return os.getenv("API_AUTH_TOKEN") or "change-me"
+    except ConfigurationError:
+        token = os.getenv("API_AUTH_TOKEN")
+        if token:
+            return token
+        raise ConfigurationError("API_AUTH_TOKEN is not set")
 
 
 class ApiError(RuntimeError):

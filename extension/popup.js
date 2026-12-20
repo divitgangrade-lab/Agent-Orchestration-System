@@ -12,7 +12,7 @@ const STORAGE_SETTINGS = "relay.settings.v1";
 const STORAGE_STATE = "relay.state.v1";
 const DEFAULT_SETTINGS = {
   apiUrl: "http://localhost:8000",
-  token: "change-me",
+  token: "",
   userId: "extension-user",
 };
 

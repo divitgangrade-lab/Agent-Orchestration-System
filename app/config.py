@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import BaseModel, Field, model_validator
@@ -13,6 +14,33 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.errors import ConfigurationError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+_WEAK_AUTH_TOKENS = {"change-me", "changeme", "change_me"}
+
+
+def _validate_openai_base_url(value: str, allowed_hosts: str) -> str:
+    value = value.strip()
+    if not value:
+        return ""
+    parts = urlsplit(value)
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        raise ConfigurationError("OPENAI_BASE_URL must be an http(s) URL with a host")
+    if parts.username or parts.password:
+        raise ConfigurationError("OPENAI_BASE_URL must not contain credentials")
+    allowed = {
+        item.strip().lower()
+        for item in allowed_hosts.split(",")
+        if item.strip()
+    } | _LOOPBACK_HOSTS
+    host = parts.hostname.lower()
+    if host not in allowed:
+        raise ConfigurationError(
+            "OPENAI_BASE_URL host is not allowed; add it to OPENAI_BASE_URL_ALLOWED_HOSTS"
+        )
+    if parts.scheme != "https" and host not in _LOOPBACK_HOSTS:
+        raise ConfigurationError("OPENAI_BASE_URL must use https unless it points to localhost")
+    return value
 
 
 class AgentModelConfig(BaseModel):
@@ -24,7 +52,7 @@ class AgentModelConfig(BaseModel):
     @model_validator(mode="after")
     def fallback_must_be_a_different_provider(self) -> "AgentModelConfig":
         if self.provider == self.fallback_provider:
-            raise ValueError("fallback_provider must differ from provider")
+            raise ConfigurationError("fallback_provider must differ from provider")
         return self
 
 
@@ -45,7 +73,10 @@ class Settings(BaseSettings):
     app_env: str = "development"
     log_level: str = "INFO"
 
-    database_url: str = "postgresql://agent:agent@localhost:5432/agent"
+    # Required: there is no built-in database credential or bearer token.
+    database_url: str = ""
+    database_pool_min_size: int = Field(default=1, ge=1)
+    database_pool_max_size: int = Field(default=10, ge=1)
     redis_url: str = "redis://localhost:6379/0"
 
     chroma_host: str = "localhost"
@@ -54,10 +85,14 @@ class Settings(BaseSettings):
 
     openai_api_key: str = ""
     # Optional OpenAI-compatible endpoint, for a gateway or a local test stub.
+    # The host must be listed in OPENAI_BASE_URL_ALLOWED_HOSTS (or be loopback).
     openai_base_url: str = ""
+    openai_base_url_allowed_hosts: str = "api.openai.com"
     anthropic_api_key: str = ""
 
-    api_auth_token: str = "change-me"
+    # Required: shared bearer token for the API, CLI, chat client, and extension.
+    api_auth_token: str = ""
+    # Empty is valid: the default regex below covers the extension and localhost.
     cors_allow_origins: str = ""
     cors_allow_origin_regex: str = r"^(chrome-extension://.*|http://localhost(:[0-9]+)?)$"
 
@@ -78,6 +113,24 @@ class Settings(BaseSettings):
     celery_max_retries: int = Field(default=3, ge=0)
     celery_retry_backoff_seconds: float = Field(default=5.0, ge=0.0)
     chat_long_poll_seconds: int = Field(default=20, ge=1, le=30)
+
+    @model_validator(mode="after")
+    def validate_required_settings(self) -> "Settings":
+        token = self.api_auth_token.strip()
+        if not token or token.lower() in _WEAK_AUTH_TOKENS:
+            raise ConfigurationError(
+                "API_AUTH_TOKEN must be set to a non-default value"
+            )
+        if not self.database_url.strip():
+            raise ConfigurationError("DATABASE_URL must be set")
+        if self.database_pool_max_size < self.database_pool_min_size:
+            raise ConfigurationError(
+                "DATABASE_POOL_MAX_SIZE must be greater than or equal to DATABASE_POOL_MIN_SIZE"
+            )
+        self.openai_base_url = _validate_openai_base_url(
+            self.openai_base_url, self.openai_base_url_allowed_hosts
+        )
+        return self
 
     @property
     def cors_origins(self) -> list[str]:

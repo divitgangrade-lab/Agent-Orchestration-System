@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -213,3 +214,51 @@ def test_chat_handoff_round_trip_through_api_and_cors(settings):
         missing = client.get("/v1/runs/does-not-exist", headers=auth)
         assert missing.status_code == 404
         assert stack.writer_calls["count"] == 2
+
+
+def _all_routes(routes):
+    for route in routes:
+        if getattr(route, "path", None):
+            yield route
+        nested = getattr(route, "original_router", None)
+        if nested is not None:
+            yield from _all_routes(nested.routes)
+
+
+def test_every_v1_route_requires_bearer_token(settings):
+    stack = _make_stack(settings)
+    app = create_app(stack.runtime)
+    v1_routes = [
+        route for route in _all_routes(app.routes) if route.path.startswith("/v1/")
+    ]
+    assert len(v1_routes) >= 7
+
+    with TestClient(app) as client:
+        for route in v1_routes:
+            path = re.sub(r"\{[^}]+\}", "sample-id", route.path)
+            for method in sorted((route.methods or set()) - {"HEAD", "OPTIONS"}):
+                kwargs: dict[str, object] = {}
+                if method == "POST" and path.endswith("/respond"):
+                    kwargs["json"] = {"response": "ok"}
+                elif method == "POST":
+                    kwargs["json"] = {"task": "Write a note", "user_id": "alice"}
+                for headers in ({}, {"Authorization": "Bearer wrong-token"}):
+                    response = client.request(method, path, headers=headers, **kwargs)
+                    assert response.status_code == 401, (method, path, response.status_code)
+
+
+def test_request_fields_are_trimmed_by_validators():
+    from app.api import CreateRunRequest, HandoffRespondRequest
+
+    request = CreateRunRequest(task="  Write a note  ", user_id="  alice  ")
+    assert request.task == "Write a note"
+    assert request.user_id == "alice"
+    assert HandoffRespondRequest(response="  yes  ").response == "yes"
+    for field in ("task", "user_id"):
+        payload = {"task": "ok", "user_id": "alice", field: "   "}
+        try:
+            CreateRunRequest(**payload)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"blank {field} was accepted")

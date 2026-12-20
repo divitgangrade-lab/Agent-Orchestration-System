@@ -323,9 +323,9 @@ def _check_run_details(
 
 
 def run_check() -> int:
-    settings = Settings(_env_file=ROOT / ".env")
     run_suffix = uuid.uuid4().hex[:12]
     token = f"e2e-token-{run_suffix}"
+    settings = Settings(_env_file=ROOT / ".env", api_auth_token=token)
     user_id = f"e2e-user-{run_suffix}"
     conversation_id = f"e2e-conversation-{run_suffix}"
     collection = f"{COLLECTION_PREFIX}{run_suffix}"

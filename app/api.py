@@ -6,11 +6,11 @@ import secrets
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.config import get_settings
 from app.errors import (
@@ -34,22 +34,21 @@ class CreateRunRequest(BaseModel):
     memory_scope: Literal["user", "task"] = "user"
     memory_key: str | None = Field(default=None, max_length=200)
 
+    @field_validator("task", "user_id", "conversation_id", "memory_key", mode="before")
+    @classmethod
+    def strip_text(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
     @model_validator(mode="after")
     def validate_shape(self) -> "CreateRunRequest":
-        self.task = self.task.strip()
-        self.user_id = self.user_id.strip()
         if not self.task:
             raise ValueError("task must not be empty")
         if not self.user_id:
             raise ValueError("user_id must not be empty")
-        if self.channel == "chat" and not (self.conversation_id and self.conversation_id.strip()):
+        if self.channel == "chat" and not self.conversation_id:
             raise ValueError("conversation_id is required for the chat channel")
-        if self.memory_scope == "task" and not (self.memory_key and self.memory_key.strip()):
+        if self.memory_scope == "task" and not self.memory_key:
             raise ValueError("memory_key is required when memory_scope is 'task'")
-        if self.conversation_id:
-            self.conversation_id = self.conversation_id.strip()
-        if self.memory_key:
-            self.memory_key = self.memory_key.strip()
         return self
 
 
@@ -106,9 +105,13 @@ class RunOut(BaseModel):
 class HandoffRespondRequest(BaseModel):
     response: str = Field(min_length=1, max_length=20_000)
 
+    @field_validator("response", mode="before")
+    @classmethod
+    def strip_response(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
     @model_validator(mode="after")
-    def strip_response(self) -> "HandoffRespondRequest":
-        self.response = self.response.strip()
+    def validate_response(self) -> "HandoffRespondRequest":
         if not self.response:
             raise ValueError("response must not be empty")
         return self
@@ -171,6 +174,9 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
+    # Every route added to this router requires the bearer token.
+    v1 = APIRouter(prefix="/v1", dependencies=[Depends(require_auth)])
+
     @app.exception_handler(NotFoundError)
     async def not_found_handler(request: Request, exc: NotFoundError) -> JSONResponse:
         return JSONResponse(status_code=404, content={"detail": str(exc)})
@@ -217,12 +223,7 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
             content={"status": "ok" if healthy else "degraded", "checks": checks},
         )
 
-    @app.post(
-        "/v1/runs",
-        response_model=CreateRunResponse,
-        status_code=202,
-        dependencies=[Depends(require_auth)],
-    )
+    @v1.post("/runs", response_model=CreateRunResponse, status_code=202)
     def create_run(payload: CreateRunRequest, request: Request) -> CreateRunResponse:
         service = request.app.state.runtime.service
         result = service.submit_task(
@@ -235,21 +236,15 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
         )
         return CreateRunResponse(**result)
 
-    @app.get("/v1/runs/{run_id}", response_model=RunOut, dependencies=[Depends(require_auth)])
+    @v1.get("/runs/{run_id}", response_model=RunOut)
     def get_run(run_id: str, request: Request) -> dict[str, Any]:
         return request.app.state.runtime.service.get_run(run_id)
 
-    @app.get(
-        "/v1/runs/{run_id}/audit",
-        response_model=list[AuditOut],
-        dependencies=[Depends(require_auth)],
-    )
+    @v1.get("/runs/{run_id}/audit", response_model=list[AuditOut])
     def get_run_audit(run_id: str, request: Request) -> list[dict[str, Any]]:
         return request.app.state.runtime.service.get_trace(run_id)
 
-    @app.get(
-        "/v1/handoffs", response_model=list[HandoffOut], dependencies=[Depends(require_auth)]
-    )
+    @v1.get("/handoffs", response_model=list[HandoffOut])
     def list_handoffs(
         request: Request,
         status_filter: Literal["pending", "answered"] | None = Query(default=None, alias="status"),
@@ -259,30 +254,20 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
             status=status_filter, run_id=run_id
         )
 
-    @app.get(
-        "/v1/handoffs/{handoff_id}",
-        response_model=HandoffOut,
-        dependencies=[Depends(require_auth)],
-    )
+    @v1.get("/handoffs/{handoff_id}", response_model=HandoffOut)
     def get_handoff(handoff_id: str, request: Request) -> dict[str, Any]:
         return request.app.state.runtime.service.get_handoff(handoff_id)
 
-    @app.post(
-        "/v1/handoffs/{handoff_id}/respond",
-        response_model=HandoffOut,
-        status_code=202,
-        dependencies=[Depends(require_auth)],
-    )
+    @v1.post("/handoffs/{handoff_id}/respond", response_model=HandoffOut, status_code=202)
     def respond_to_handoff(
         handoff_id: str, payload: HandoffRespondRequest, request: Request
     ) -> dict[str, Any]:
         return request.app.state.runtime.service.respond(handoff_id, payload.response)
 
-    @app.get(
-        "/v1/chat/{conversation_id}/next",
+    @v1.get(
+        "/chat/{conversation_id}/next",
         response_model=HandoffOut,
         responses={204: {"description": "No handoff waiting for this conversation"}},
-        dependencies=[Depends(require_auth)],
     )
     def next_chat_handoff(
         conversation_id: str,
@@ -294,6 +279,7 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
             return Response(status_code=204)
         return HandoffOut(**handoff)
 
+    app.include_router(v1)
     return app
 
 

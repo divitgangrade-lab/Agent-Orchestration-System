@@ -99,18 +99,20 @@ If both LLM keys are missing, the API still starts. Submitting a task reaches Ce
 
 ## Configuration
 
-Secrets and runtime settings are environment variables in `.env`; see `.env.example`. Models per agent are in `config/agents.yaml`.
+Secrets and runtime settings are environment variables in `.env`; see `.env.example`. Models per agent are in `config/agents.yaml`. `API_AUTH_TOKEN` and `DATABASE_URL` are required: the API refuses to start when either is missing, or when the token is still a known weak value such as `change-me`. All `/v1/*` routes require the bearer token through one router-level dependency; `/healthz` stays public.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | `postgresql://agent:agent@localhost:5432/agent` | PostgreSQL for state and checkpoints |
+| `DATABASE_URL` | required | PostgreSQL for state and checkpoints (local Compose value is in `.env.example`) |
+| `DATABASE_POOL_MIN_SIZE`, `DATABASE_POOL_MAX_SIZE` | `1`, `10` | PostgreSQL connection pool bounds |
 | `REDIS_URL` | `redis://localhost:6379/0` | Celery broker and chat notification queue |
 | `CHROMA_HOST`, `CHROMA_PORT` | `localhost`, `8001` | ChromaDB HTTP endpoint |
 | `CHROMA_COLLECTION` | `agent_memory` | Memory collection |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | empty | Provider credentials |
-| `OPENAI_BASE_URL` | empty | Optional OpenAI-compatible endpoint, for a gateway or the E2E stub |
-| `API_AUTH_TOKEN` | `change-me` | Shared bearer token; change it |
-| `CORS_ALLOW_ORIGINS` | empty | Comma-separated exact allowed origins |
+| `OPENAI_BASE_URL` | empty | Optional OpenAI-compatible endpoint; HTTPS and allowed hosts only |
+| `OPENAI_BASE_URL_ALLOWED_HOSTS` | `api.openai.com` | Extra hosts allowed for `OPENAI_BASE_URL`; loopback is always allowed |
+| `API_AUTH_TOKEN` | required | Shared bearer token; there is no built-in default |
+| `CORS_ALLOW_ORIGINS` | empty | Comma-separated exact allowed origins; empty is valid because the regex below covers localhost and the extension |
 | `CORS_ALLOW_ORIGIN_REGEX` | `^(chrome-extension://.*\|http://localhost(:[0-9]+)?)$` | Pattern for browser extension and local tools |
 | `AGENT_CONFIG_PATH` | `config/agents.yaml` | Model assignment file |
 | `DEFAULT_SPECIALIST` | `researcher` | Fallback when a plan has an unknown specialist |

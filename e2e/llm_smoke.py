@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.config import AgentModelTable, Settings  # noqa: E402
+from app.errors import ConfigurationError  # noqa: E402
 from app.llm import AnthropicProvider, OpenAIProvider  # noqa: E402
 
 PROMPT = "Reply with the single word: pong"
@@ -53,8 +54,20 @@ def _one_line(text: str, limit: int = 80) -> str:
     return compact if len(compact) <= limit else compact[: limit - 3] + "..."
 
 
+def _load_settings() -> Settings:
+    try:
+        return Settings(_env_file=ROOT / ".env")
+    except ConfigurationError:
+        # This check only needs provider keys; API and database secrets are not used.
+        return Settings(
+            _env_file=ROOT / ".env",
+            api_auth_token="llm-smoke-not-used",
+            database_url="postgresql://localhost/llm_smoke",
+        )
+
+
 def main() -> int:
-    settings = Settings(_env_file=ROOT / ".env")
+    settings = _load_settings()
     openai_key = settings.openai_api_key.strip()
     anthropic_key = settings.anthropic_api_key.strip()
     secrets = [openai_key, anthropic_key]
