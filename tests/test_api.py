@@ -5,10 +5,13 @@ from __future__ import annotations
 import re
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.api import create_app
+from app.config import get_settings
+from app.errors import ConfigurationError
 from app.orchestration import RunEngine
 from app.service import OrchestrationService
 from app.tools import TOOL_REGISTRY
@@ -245,6 +248,56 @@ def test_every_v1_route_requires_bearer_token(settings):
                 for headers in ({}, {"Authorization": "Bearer wrong-token"}):
                     response = client.request(method, path, headers=headers, **kwargs)
                     assert response.status_code == 401, (method, path, response.status_code)
+
+
+def test_v1_rejects_missing_authorization_header(settings):
+    stack = _make_stack(settings)
+    app = create_app(stack.runtime)
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/runs",
+            json={"task": "Write a note", "user_id": "alice", "channel": "api"},
+        )
+        assert response.status_code == 401
+        assert response.headers["www-authenticate"] == "Bearer"
+        assert response.json()["detail"] == "Invalid or missing bearer token"
+
+
+def test_v1_rejects_wrong_bearer_scheme(settings):
+    stack = _make_stack(settings)
+    app = create_app(stack.runtime)
+    payload = {"task": "Write a note", "user_id": "alice", "channel": "api"}
+    with TestClient(app) as client:
+        for header in ("Basic test-token", "Token test-token", "Bearer", "bearer"):
+            response = client.post(
+                "/v1/runs", headers={"Authorization": header}, json=payload
+            )
+            assert response.status_code == 401, header
+            assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_weak_token_is_rejected_at_startup(monkeypatch):
+    monkeypatch.setenv("API_AUTH_TOKEN", "change-me")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://test:test@localhost:5432/test")
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(ConfigurationError, match="API_AUTH_TOKEN"):
+            create_app()
+    finally:
+        get_settings.cache_clear()
+
+
+def test_healthz_is_public_without_authorization(settings):
+    stack = _make_stack(settings)
+    app = create_app(stack.runtime)
+    with TestClient(app) as client:
+        for headers in ({}, {"Authorization": "Bearer wrong-token"}):
+            response = client.get("/healthz", headers=headers)
+            assert response.status_code == 200
+            assert response.json() == {
+                "status": "ok",
+                "checks": {"postgres": "ok", "redis": "ok"},
+            }
 
 
 def test_request_fields_are_trimmed_by_validators():
