@@ -1,0 +1,20 @@
+# Model assignment per agent. Any specialist without an entry here uses `defaults`,
+# so registering a new specialist needs no change to this file to get started.
+#
+# Each entry must name a different fallback provider. The fallback is used when the
+# primary provider fails after its configured retries.
+defaults:
+  provider: openai
+  model: gpt-4o-mini
+  fallback_provider: anthropic
+  fallback_model: claude-3-5-haiku-latest
+
+agents:
+  supervisor: {}
+  researcher: {}
+  writer: {}
+  coder:
+    provider: anthropic
+    model: claude-3-5-haiku-latest
+    fallback_provider: openai
+    fallback_model: gpt-4o-mini
