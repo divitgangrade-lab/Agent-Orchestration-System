@@ -13,10 +13,19 @@ from app.llm.base import LLMResponse, Provider, ProviderError, ToolCall
 class OpenAIProvider(Provider):
     name = "openai"
 
-    def __init__(self, *, api_key: str, timeout_seconds: float) -> None:
+    def __init__(
+        self, *, api_key: str, timeout_seconds: float, base_url: str | None = None
+    ) -> None:
         self._api_key = api_key
         # Retries belong to FallbackLLMRouter so both providers behave the same way.
-        self._client = OpenAI(api_key=api_key, timeout=timeout_seconds, max_retries=0)
+        client_kwargs: dict[str, Any] = {
+            "api_key": api_key,
+            "timeout": timeout_seconds,
+            "max_retries": 0,
+        }
+        if base_url:
+            client_kwargs["base_url"] = base_url
+        self._client = OpenAI(**client_kwargs)
 
     def generate(
         self,

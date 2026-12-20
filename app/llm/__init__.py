@@ -37,7 +37,9 @@ def build_llm(settings: Settings) -> FallbackLLMRouter:
     providers: dict[str, Provider] = {}
     if settings.openai_api_key:
         providers["openai"] = OpenAIProvider(
-            api_key=settings.openai_api_key, timeout_seconds=settings.llm_timeout_seconds
+            api_key=settings.openai_api_key,
+            timeout_seconds=settings.llm_timeout_seconds,
+            base_url=settings.openai_base_url or None,
         )
     else:
         providers["openai"] = UnavailableProvider("openai", "OPENAI_API_KEY is not set")

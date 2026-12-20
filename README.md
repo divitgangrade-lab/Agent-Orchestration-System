@@ -57,6 +57,7 @@ config/agents.yaml        Per-agent provider/model and fallback assignments
 extension/                Manifest V3 popup client (no build step)
 examples/                 End-to-end example task and prior memory turn
 tests/                    Fakes and focused tests for routing, handoff/resume, memory, tools, fallback, API
+e2e/                      Standalone real-service chat handoff check (not part of pytest)
 docker-compose.yml        PostgreSQL, Redis, ChromaDB
 ```
 
@@ -107,6 +108,7 @@ Secrets and runtime settings are environment variables in `.env`; see `.env.exam
 | `CHROMA_HOST`, `CHROMA_PORT` | `localhost`, `8001` | ChromaDB HTTP endpoint |
 | `CHROMA_COLLECTION` | `agent_memory` | Memory collection |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | empty | Provider credentials |
+| `OPENAI_BASE_URL` | empty | Optional OpenAI-compatible endpoint, for a gateway or the E2E stub |
 | `API_AUTH_TOKEN` | `change-me` | Shared bearer token; change it |
 | `CORS_ALLOW_ORIGINS` | empty | Comma-separated exact allowed origins |
 | `CORS_ALLOW_ORIGIN_REGEX` | `^(chrome-extension://.*\|http://localhost(:[0-9]+)?)$` | Pattern for browser extension and local tools |
@@ -402,6 +404,17 @@ Current suite: **18 tests**. Coverage:
 - `tests/test_api.py`: bearer auth, CORS preflight for a `chrome-extension://` origin, blocked origin, chat queue delivery, pending handoff listing, answering, `409`, resume, final run retrieval, and audit trace.
 
 The tests use in-memory doubles for PostgreSQL, Redis, ChromaDB, and the LLM so they need no Docker or API keys.
+
+### Real-service end-to-end check
+
+The check in `e2e/chat_handoff.py` is separate from `pytest` and is not collected by the fast suite. It needs the PostgreSQL, Redis and ChromaDB services from `docker compose up -d --wait`, plus a local virtualenv. It starts the real API and Celery worker, uses a local OpenAI-compatible stub, and needs no API keys. It runs the real chat client through memory write, memory retrieval, `calculator`, a writer handoff, and checkpoint resume. See [e2e/README.md](e2e/README.md).
+
+```bash
+docker compose up -d --wait
+python e2e/chat_handoff.py
+```
+
+It passes when it prints `PASS e2e chat handoff`.
 
 ## Notes and limits
 

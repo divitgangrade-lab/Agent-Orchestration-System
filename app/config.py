@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     chroma_collection: str = "agent_memory"
 
     openai_api_key: str = ""
+    # Optional OpenAI-compatible endpoint, for a gateway or a local test stub.
+    openai_base_url: str = ""
     anthropic_api_key: str = ""
 
     api_auth_token: str = "change-me"
