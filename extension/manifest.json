@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Relay — Agent Handoff",
+  "version": "0.1.0",
+  "description": "Submit tasks, follow runs, and answer human handoffs from the orchestration API.",
+  "action": {
+    "default_title": "Relay",
+    "default_popup": "popup.html"
+  },
+  "permissions": ["storage"],
+  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"]
+}

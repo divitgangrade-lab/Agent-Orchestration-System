@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Relay — Agent Handoff</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <div class="top-area">
+        <header class="topbar">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <div class="brand-copy">
+              <h1>Relay</h1>
+              <p id="statusText" class="status" data-tone="idle" role="status" aria-live="polite">Ready</p>
+            </div>
+          </div>
+          <div class="top-actions">
+            <button id="newTaskBtn" class="icon-button" type="button" title="New task" aria-label="New task">
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                <path d="M8 2.5v11M2.5 8h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+              </svg>
+            </button>
+            <button id="settingsToggle" class="icon-button" type="button" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="settingsPanel">
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                <path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                <circle cx="10" cy="4.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.5" />
+                <circle cx="6" cy="11.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.5" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <section id="settingsPanel" class="settings" aria-label="Connection settings" hidden>
+          <div class="field">
+            <label for="apiUrl">API URL</label>
+            <input id="apiUrl" type="url" spellcheck="false" autocomplete="off" placeholder="http://localhost:8000" />
+          </div>
+          <div class="field">
+            <label for="apiToken">Bearer token</label>
+            <input id="apiToken" type="password" spellcheck="false" autocomplete="off" placeholder="API_AUTH_TOKEN" />
+          </div>
+          <div class="field">
+            <label for="userId">User ID</label>
+            <input id="userId" type="text" spellcheck="false" autocomplete="off" placeholder="extension-user" />
+          </div>
+          <p id="settingsError" class="inline-error" role="alert" hidden></p>
+          <button id="saveSettingsBtn" class="secondary" type="button">Save settings</button>
+        </section>
+      </div>
+
+      <section id="thread" class="thread" aria-label="Conversation" aria-live="polite"></section>
+
+      <section id="handoffCard" class="handoff" aria-labelledby="handoffKicker" hidden>
+        <div class="handoff-scroll">
+          <p id="handoffKicker" class="kicker">Human input needed</p>
+          <h2 id="handoffQuestion" class="handoff-question"></h2>
+          <details class="context">
+            <summary>Review context</summary>
+            <pre id="handoffContext"></pre>
+          </details>
+        </div>
+        <p id="handoffError" class="inline-error" role="alert" hidden></p>
+        <label class="sr-only" for="handoffReply">Your reply</label>
+        <textarea id="handoffReply" rows="3" maxlength="20000" placeholder="Answer the question so the run can continue…"></textarea>
+        <button id="sendReplyBtn" class="primary" type="button">Send reply</button>
+      </section>
+
+      <form id="taskForm" class="composer">
+        <label class="sr-only" for="taskInput">Task</label>
+        <textarea id="taskInput" rows="2" maxlength="50000" placeholder="Ask for something…"></textarea>
+        <button id="sendTaskBtn" class="primary" type="submit">Run</button>
+      </form>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>
