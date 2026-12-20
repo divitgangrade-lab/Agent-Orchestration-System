@@ -22,6 +22,7 @@ const emptyState = () => ({
   handoff: null,
   shownHandoffId: null,
   done: false,
+  authBlocked: false,
   status: "Ready",
   tone: "idle",
 });
@@ -55,20 +56,38 @@ const chromeStorage =
     ? chrome.storage.local
     : null;
 
+// Fallback for opening popup.html directly on a web server (no chrome.storage).
+// Keep a memory copy so the popup also works when localStorage is unavailable.
+const memoryStorage = new Map();
+
 const storage = {
   async get(keys) {
     if (chromeStorage) return chromeStorage.get(keys);
     const out = {};
     for (const key of keys) {
-      const raw = localStorage.getItem(key);
-      if (raw) out[key] = JSON.parse(raw);
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          out[key] = JSON.parse(raw);
+          continue;
+        }
+      } catch (_) {
+        // Storage can be blocked in some embeds; use the memory copy below.
+      }
+      if (memoryStorage.has(key)) out[key] = JSON.parse(JSON.stringify(memoryStorage.get(key)));
     }
     return out;
   },
   async set(values) {
     if (chromeStorage) return chromeStorage.set(values);
     for (const [key, value] of Object.entries(values)) {
-      localStorage.setItem(key, JSON.stringify(value));
+      const snapshot = JSON.parse(JSON.stringify(value));
+      memoryStorage.set(key, snapshot);
+      try {
+        localStorage.setItem(key, JSON.stringify(snapshot));
+      } catch (_) {
+        // The memory copy still keeps this page working for the session.
+      }
     }
   },
 };
@@ -277,6 +296,7 @@ async function handlePollError(error) {
   if (error.status === 404) {
     state.done = true;
     state.handoff = null;
+    state.authBlocked = false;
     if (!state.messages.some((message) => message.kind === "missing")) {
       addMessage("system", "This run could not be found. It may belong to another API server.", {
         kind: "missing",
@@ -289,6 +309,7 @@ async function handlePollError(error) {
     return;
   }
   if (error.status === 401) {
+    state.authBlocked = true;
     if (!state.messages.some((message) => message.kind === "auth")) {
       addMessage("system", error.message, { kind: "auth", tone: "error" });
     }
@@ -302,6 +323,7 @@ async function handlePollError(error) {
 }
 
 async function applyRun(run) {
+  state.authBlocked = false;
   if (run.status === "completed") {
     if (!state.messages.some((message) => message.kind === "final")) {
       addMessage("agent", run.final_answer || "The run finished without an answer.", {
@@ -330,6 +352,12 @@ async function applyRun(run) {
 
   const pending = (run.handoffs || []).find((handoff) => handoff.status === "pending");
   if (pending) {
+    const unchanged =
+      state.shownHandoffId === pending.id &&
+      state.handoff &&
+      state.handoff.id === pending.id &&
+      state.status === "Waiting for you" &&
+      state.tone === "waiting";
     if (state.shownHandoffId !== pending.id) {
       state.shownHandoffId = pending.id;
       addMessage("handoff", pending.question, {
@@ -340,17 +368,24 @@ async function applyRun(run) {
       ui.handoffError.hidden = true;
     }
     state.handoff = pending;
-    setStatus("Waiting for you", "waiting");
-    await persistState();
-    render();
+    if (!unchanged) {
+      setStatus("Waiting for you", "waiting");
+      await persistState();
+      render();
+    }
     schedulePoll(3000);
     return;
   }
 
+  const nextStatus = run.status === "queued" ? "Queued" : "Working…";
+  const unchanged =
+    !state.handoff && state.status === nextStatus && state.tone === "active";
   state.handoff = null;
-  setStatus(run.status === "queued" ? "Queued" : "Working…", "active");
-  await persistState();
-  render();
+  if (!unchanged) {
+    setStatus(nextStatus, "active");
+    await persistState();
+    render();
+  }
   schedulePoll(run.status === "queued" ? 900 : 1400);
 }
 
@@ -372,6 +407,7 @@ async function submitTask(event) {
   ui.taskInput.value = "";
   setStatus("Submitting…", "active");
   render();
+  let shouldRefocusTask = false;
 
   try {
     const result = await api("/v1/runs", {
@@ -393,11 +429,14 @@ async function submitTask(event) {
     if (seq !== pollSeq) return;
     addMessage("system", friendlyError(error), { tone: "error" });
     setStatus("Could not submit", "error");
+    if (!state.runId) ui.taskInput.value = task;
+    shouldRefocusTask = !state.runId;
     await persistState();
     render();
   } finally {
     busy = false;
     renderControls();
+    if (shouldRefocusTask) ui.taskInput.focus();
   }
 }
 
@@ -471,6 +510,7 @@ function showSettingsError(message) {
 function toggleSettings(force) {
   const open = typeof force === "boolean" ? force : ui.settingsPanel.hidden;
   ui.settingsPanel.hidden = !open;
+  document.body.classList.toggle("settings-open", open);
   ui.settingsToggle.setAttribute("aria-expanded", String(open));
   if (open) {
     ui.apiUrl.value = settings.apiUrl;
@@ -515,6 +555,9 @@ async function saveSettings() {
     setStatus("Ready", "idle");
     render();
   } else if (state.runId && !state.done) {
+    state.authBlocked = false;
+    setStatus("Restoring…", "active");
+    await persistState();
     schedulePoll(100);
   }
 }
@@ -551,9 +594,14 @@ async function init() {
   setStatus(state.status || "Ready", state.tone || "idle");
   render();
   if (state.runId && !state.done) {
-    setStatus("Restoring…", "active");
-    renderControls();
-    schedulePoll(0);
+    if (state.authBlocked) {
+      // Keep the auth error visible. Saving a new token retries the run.
+      renderControls();
+    } else {
+      setStatus("Restoring…", "active");
+      renderControls();
+      schedulePoll(0);
+    }
   }
 }
 

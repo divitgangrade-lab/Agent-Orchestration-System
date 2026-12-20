@@ -1,6 +1,6 @@
 # End-to-end checks
 
-`chat_handoff.py` checks the full chat path against real services. It is separate from the fast `tests/` suite and is not collected by `pytest`.
+`chat_handoff.py` checks the full chat path against real services. `llm_smoke.py` checks the live OpenAI and Anthropic adapters. Both are separate from the fast `tests/` suite and are not collected by `pytest` or run by CI.
 
 ## What it starts
 
@@ -47,3 +47,18 @@ docker compose down
 ```
 
 `docker compose down` keeps the named volumes. Run `docker compose down -v` only if you also want to delete stored data.
+
+## Live provider adapter smoke test
+
+`llm_smoke.py` makes one small live request to each provider adapter and checks that the reply contains `pong`, with the expected provider and configured model from `config/agents.yaml`. It uses `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and optional `OPENAI_BASE_URL` from the environment or `.env` (environment wins).
+
+```bash
+python e2e/llm_smoke.py
+```
+
+- Missing key: prints `SKIP <provider>: <KEY> is not set...` and makes no call for that provider.
+- Passing call: prints `PASS <provider> model=... latency_ms=... reply=...`.
+- Failed call: prints `FAIL <provider>...` with the error and exits with code 1.
+- If all keys are missing, it prints `SMOKE SKIPPED` and exits with code 0.
+
+This check uses real provider APIs and may use a small amount of credit. It does not need PostgreSQL, Redis or ChromaDB.

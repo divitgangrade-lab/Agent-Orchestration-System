@@ -329,6 +329,8 @@ Browser concerns handled in the API layer:
 
 `extension/` is plain HTML/CSS/JS with no build step. It contains no inline scripts, uses safe DOM text nodes for model output, has visible focus states and labels, and respects `prefers-reduced-motion`.
 
+For browser testing without loading it as an extension, serve `extension/` over HTTP and open `popup.html`. When `chrome.storage` is not present, the popup uses `localStorage`, then an in-memory fallback if `localStorage` is blocked. Point the API URL at the server origin and enter a bearer token in Settings.
+
 ## End-to-end example
 
 The example task is in `examples/task.txt`. It needs two specialists (researcher for the cost plus calculator tool, writer for the note), a memory lookup from the previous turn, and a human handoff for the refund policy that is not in the task or memory.
@@ -405,6 +407,8 @@ Current suite: **18 tests**. Coverage:
 
 The tests use in-memory doubles for PostgreSQL, Redis, ChromaDB, and the LLM so they need no Docker or API keys.
 
+GitHub Actions runs on every push and pull request (`.github/workflows/ci.yml`): it installs `requirements-dev.txt`, compiles `app`, `tests`, and `e2e`, checks `extension/popup.js` with `node --check`, and runs `pytest -q`. The real-service end-to-end check below is not part of CI because it needs Docker Compose services.
+
 ### Real-service end-to-end check
 
 The check in `e2e/chat_handoff.py` is separate from `pytest` and is not collected by the fast suite. It needs the PostgreSQL, Redis and ChromaDB services from `docker compose up -d --wait`, plus a local virtualenv. It starts the real API and Celery worker, uses a local OpenAI-compatible stub, and needs no API keys. It runs the real chat client through memory write, memory retrieval, `calculator`, a writer handoff, and checkpoint resume. See [e2e/README.md](e2e/README.md).
@@ -415,6 +419,14 @@ python e2e/chat_handoff.py
 ```
 
 It passes when it prints `PASS e2e chat handoff`.
+
+For a live check of the two provider adapters without the rest of the stack, run:
+
+```bash
+python e2e/llm_smoke.py
+```
+
+It reads `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` from the environment or `.env`. A missing key prints a clear `SKIP` line; a failed live call prints `FAIL` and exits with code 1. This live check is not part of pytest or CI. See [e2e/README.md](e2e/README.md).
 
 ## Notes and limits
 
