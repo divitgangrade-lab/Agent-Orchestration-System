@@ -1,6 +1,6 @@
 # End-to-end checks
 
-`chat_handoff.py` checks the full chat path against real services. `llm_smoke.py` checks the live OpenAI and Anthropic adapters. Both are separate from the fast `tests/` suite and are not collected by `pytest` or run by CI.
+`chat_handoff.py` checks the full chat path against real services. `llm_smoke.py` checks the live OpenAI and Anthropic adapters. `popup_browser.py` checks the Chrome popup against a local mock API in headless Chromium. All are separate from the fast `tests/` suite and are not collected by `pytest` or run by CI.
 
 ## What it starts
 
@@ -62,3 +62,36 @@ python e2e/llm_smoke.py
 - If all keys are missing, it prints `SMOKE SKIPPED` and exits with code 0.
 
 This check uses real provider APIs and may use a small amount of credit. It does not need PostgreSQL, Redis or ChromaDB.
+
+## Popup browser test against a mock API
+
+`popup_browser.py` drives the real popup files from `extension/` in headless Chromium at the popup's 380x590 viewport. It does not load the popup as an extension and does not need `chrome.storage`: the popup falls back to `localStorage`, then to memory in a separate blocked-storage context. `popup_mock_api.py` serves the static files and a stateful local mock of `/v1/runs` and `/v1/handoffs/{id}/respond`. It needs no API keys, PostgreSQL, Redis, ChromaDB or Docker.
+
+The test covers:
+
+- initial load without extension APIs, settings validation and storage, and the header layout,
+- normal and long handoff layouts with the context details and settings panel open, including scrolling,
+- polling stability for the thread DOM, open context and reply draft,
+- sending a reply, reload restore, and the `409` already-answered path,
+- auth failure during a run persisted across reload, recovery after saving a valid token, and no polling while auth-blocked,
+- failed submit restoring and focusing the task, plus New Task confirmation,
+- failed run and direct completion without a handoff,
+- the in-memory fallback when `localStorage` is blocked.
+
+Setup and run from the repository root:
+
+```bash
+pip install -r requirements-e2e.txt
+python -m playwright install chromium
+python e2e/popup_browser.py
+```
+
+On Linux, if Chromium reports missing shared libraries, run `python -m playwright install-deps chromium` (it may ask for sudo). Add `--headed` to watch the test run.
+
+A passing run prints one `PASS popup: ...` line per area and ends with:
+
+```text
+PASS popup browser checks
+```
+
+On failure, it exits with code 1, saves a screenshot under a temporary `popup-browser-*` folder, prints its path, and shows the last mock API requests. Playwright is pinned in `requirements-e2e.txt`; it is not in `requirements-dev.txt` and this test is not run by `pytest` or CI.

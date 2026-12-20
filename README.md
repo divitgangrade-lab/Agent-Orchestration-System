@@ -57,7 +57,7 @@ config/agents.yaml        Per-agent provider/model and fallback assignments
 extension/                Manifest V3 popup client (no build step)
 examples/                 End-to-end example task and prior memory turn
 tests/                    Fakes and focused tests for routing, handoff/resume, memory, tools, fallback, API
-e2e/                      Standalone real-service chat handoff check (not part of pytest)
+e2e/                      Standalone checks: popup browser test, chat handoff, live LLM smoke (not pytest)
 docker-compose.yml        PostgreSQL, Redis, ChromaDB
 ```
 
@@ -329,7 +329,7 @@ Browser concerns handled in the API layer:
 
 `extension/` is plain HTML/CSS/JS with no build step. It contains no inline scripts, uses safe DOM text nodes for model output, has visible focus states and labels, and respects `prefers-reduced-motion`.
 
-For browser testing without loading it as an extension, serve `extension/` over HTTP and open `popup.html`. When `chrome.storage` is not present, the popup uses `localStorage`, then an in-memory fallback if `localStorage` is blocked. Point the API URL at the server origin and enter a bearer token in Settings.
+For browser testing without loading it as an extension, serve `extension/` over HTTP and open `popup.html`. When `chrome.storage` is not present, the popup uses `localStorage`, then an in-memory fallback if `localStorage` is blocked. Point the API URL at the server origin and enter a bearer token in Settings. A committed Playwright test covers this fallback and the popup layout and state fixes against a local mock API: `python e2e/popup_browser.py`. See [e2e/README.md](e2e/README.md).
 
 ## End-to-end example
 
@@ -407,7 +407,7 @@ Current suite: **18 tests**. Coverage:
 
 The tests use in-memory doubles for PostgreSQL, Redis, ChromaDB, and the LLM so they need no Docker or API keys.
 
-GitHub Actions runs on every push and pull request (`.github/workflows/ci.yml`): it installs `requirements-dev.txt`, compiles `app`, `tests`, and `e2e`, checks `extension/popup.js` with `node --check`, and runs `pytest -q`. The real-service end-to-end check below is not part of CI because it needs Docker Compose services.
+GitHub Actions runs on every push and pull request (`.github/workflows/ci.yml`): it installs `requirements-dev.txt`, compiles `app`, `tests`, and `e2e`, checks `extension/popup.js` with `node --check`, and runs `pytest -q`. The real-service end-to-end check below is not part of CI because it needs Docker Compose services, and the popup browser test is not part of CI because it needs Chromium from Playwright.
 
 ### Real-service end-to-end check
 
@@ -427,6 +427,18 @@ python e2e/llm_smoke.py
 ```
 
 It reads `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` from the environment or `.env`. A missing key prints a clear `SKIP` line; a failed live call prints `FAIL` and exits with code 1. This live check is not part of pytest or CI. See [e2e/README.md](e2e/README.md).
+
+### Popup browser test against a mock API
+
+The check in `e2e/popup_browser.py` is separate from `pytest` and is not collected by the fast suite or run by CI. It uses Playwright headless Chromium, serves `extension/` from a local mock API server, and drives the popup at 380x590 without loading it as an extension or using `chrome.storage`. It needs no API keys or Docker services. It covers handoff and settings layout (including long scrolling handoffs), polling stability, reply and reload restore, `409` already-answered handling, auth-blocked persistence and token recovery, failed submit restore/focus, New Task confirmation, failed run and direct completion, and the blocked-`localStorage` memory fallback. See [e2e/README.md](e2e/README.md).
+
+```bash
+pip install -r requirements-e2e.txt
+python -m playwright install chromium
+python e2e/popup_browser.py
+```
+
+On Linux with missing Chromium shared libraries, also run `python -m playwright install-deps chromium`. It passes when it prints `PASS popup browser checks`.
 
 ## Notes and limits
 
